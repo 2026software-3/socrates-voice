@@ -45,7 +45,6 @@ MODEL = os.environ.get("WHISPER_MODEL", "base")
 DEVICE = os.environ.get("WHISPER_DEVICE", "cuda")
 COMPUTE = os.environ.get("WHISPER_COMPUTE", "float16" if DEVICE == "cuda" else "int8")
 PERF_LOG = os.environ.get("WHISPER_PERF_LOG")
-# 提示詞只影響用詞偏好，不是辨識結果；放術語可減少同音字錯誤，但預設不帶（理由見檔頭）
 INITIAL_PROMPT = os.environ.get("WHISPER_INITIAL_PROMPT", "")
 VAD = os.environ.get("WHISPER_VAD", "1") != "0"
 

@@ -1,5 +1,4 @@
-# cascade 的 ASR：Whisper（scripts/whisper-server.py）。預設是 CPU 版；NVIDIA GPU 版用 build arg WHISPER_GPU=1
-# （加裝 cuBLAS、cuDNN 9），搭配 docker-compose.whisper-gpu.yml。模型下載後存在 HF 快取 volume。
+# 預設是 CPU 版；NVIDIA GPU 版用 build arg WHISPER_GPU=1（加裝 cuBLAS、cuDNN 9），搭配 docker-compose.whisper-gpu.yml。
 FROM python:3.12-slim
 
 ARG WHISPER_GPU=0

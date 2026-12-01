@@ -1,6 +1,5 @@
 name: Cascade voice services
 
-# docker/cascade 的 Python 服務（Kokoro TTS 端點、轉接層）的契約測試。
 # 這些測試只用假的合成函式，不需要 GPU、模型或 sglang-omni；patch_dialog 的測試需要 sglang-omni，不在這裡跑。
 on:
   push:

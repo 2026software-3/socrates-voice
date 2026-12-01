@@ -1,4 +1,3 @@
-"""Kokoro speech endpoint for the cascade's 24 kHz PCM contract."""
 import asyncio
 import os
 import re
@@ -16,7 +15,6 @@ SAMPLE_RATE = 24000
 # 所以「無聲」必須是成功回應，而不是錯誤。
 SILENCE_SECONDS = 0.05
 SILENCE = bytes(int(SAMPLE_RATE * SILENCE_SECONDS) * 2)
-# 文字中至少要有一個字母、數字或漢字，才值得交給模型。
 SPEAKABLE = re.compile(r'\w')
 WARMUP_TEXT = '你好，歡迎使用語音對話。'
 
@@ -27,7 +25,6 @@ class SpeechRequest(BaseModel):
 
 
 def render_pcm(synthesize, text, cancelled):
-    """合成成 16-bit 小端 PCM。沒有可唸內容回傳靜音；被取消回傳 None。"""
     if not SPEAKABLE.search(text):
         return SILENCE
     chunks = []
