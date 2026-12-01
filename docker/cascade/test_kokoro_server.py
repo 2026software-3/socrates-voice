@@ -1,4 +1,3 @@
-"""Contract tests for the cascade speech service."""
 import threading
 import time
 import unittest
@@ -49,8 +48,6 @@ class SpeechContractTest(unittest.TestCase):
 
 
 class UnspeakableTextTest(unittest.TestCase):
-    """cascade 遇到 TTS 回 500 會關閉整場會話，沒有可唸內容必須是成功的靜音。"""
-
     def test_punctuation_symbols_and_emoji_return_silence_without_calling_the_model(self):
         def must_not_run(_text):
             raise AssertionError('model should not be called')

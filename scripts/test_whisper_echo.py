@@ -1,4 +1,3 @@
-"""whisper_echo 的單元測試（提示詞過濾與提示詞選擇）。執行：python3 scripts/test_whisper_echo.py"""
 import unittest
 
 from whisper_echo import is_prompt_echo, pick_prompt
@@ -11,7 +10,6 @@ class PromptEchoTest(unittest.TestCase):
         self.assertTrue(is_prompt_echo(PROMPT, PROMPT))
 
     def test_recorded_leaks_from_real_speech_are_echoes(self):
-        # Common Voice zh-TW 實測時，small／base 在短句上吐出的內容
         for leak in [
             "法、詰問法、詰問法、美德即知識。",
             "蘇格拉底、菲神諭、美德即知識",
@@ -21,7 +19,6 @@ class PromptEchoTest(unittest.TestCase):
             self.assertTrue(is_prompt_echo(leak, PROMPT), leak)
 
     def test_garbage_that_only_partly_overlaps_is_not_caught(self):
-        # 已知限制：只有一小部分是提示詞內的詞，不算「幾乎全是」
         self.assertFalse(is_prompt_echo("免領大派、領域、術品、美德路。", PROMPT))
 
     def test_real_utterances_are_kept(self):
@@ -42,13 +39,11 @@ class PromptEchoTest(unittest.TestCase):
         self.assertFalse(is_prompt_echo(PROMPT, None))
 
     def test_known_false_positive_a_list_made_only_of_terms(self):
-        # 已知限制：學生只念出幾個術語並用頓號隔開，會被當成洩漏
         self.assertTrue(is_prompt_echo("蘇格拉底、柏拉圖", PROMPT))
 
 
 class PickPromptTest(unittest.TestCase):
     def test_no_request_prompt_and_no_default_means_no_prompt(self):
-        # 預設不帶提示詞：沒有請求的 prompt、環境變數也沒設，就不要用
         for request in [None, "", "   "]:
             self.assertIsNone(pick_prompt(request, ""), repr(request))
 

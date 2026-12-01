@@ -1,4 +1,3 @@
-"""whisper_text 的單元測試（中文一律輸出臺灣繁體）。執行：python3 scripts/test_whisper_text.py"""
 import unittest
 
 from whisper_text import keep_segment, normalize, strip_credits

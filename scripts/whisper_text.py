@@ -9,7 +9,6 @@ from opencc import OpenCC
 
 _to_traditional = OpenCC("s2tw")
 
-# 只比對片尾套語的完整形式：學生真的談到訂閱或字幕時不能被刪
 _CREDITS = re.compile(
     r"請不吝[點按指賜][^\s。！？]*"
     r"|(?:點贊|點讚|按讚)[、，\s]*(?:訂閱|分享|轉發)[^\s。！？]*"
@@ -25,10 +24,8 @@ def normalize(text: str, language: str) -> str:
 
 
 def keep_segment(no_speech_prob: float, avg_logprob: float) -> bool:
-    """這一段看起來是真的語音。"""
     return no_speech_prob < NO_SPEECH_PROB and avg_logprob >= MIN_AVG_LOGPROB
 
 
 def strip_credits(text: str) -> str:
-    """去掉影片片尾套語，留下其他內容。"""
     return re.sub(r"\s+", " ", _CREDITS.sub("", text)).strip()
