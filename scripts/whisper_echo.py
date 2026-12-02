@@ -1,4 +1,5 @@
 """initial_prompt 的選擇，以及偵測 Whisper 把它當成辨識結果吐出來的情況（無語音或聲音很短、很不清楚時會發生）。"""
+
 import re
 
 MIN_SHARE_IN_PROMPT_PIECES = 0.9
@@ -33,7 +34,8 @@ def _share_in_prompt_pieces(text, prompt):
 def _has_repeat(text):
     n = len(text)
     return any(
-        text.find(text[i : i + MIN_PIECE_LEN], i + MIN_PIECE_LEN) != -1 for i in range(n - MIN_PIECE_LEN)
+        text.find(text[i : i + MIN_PIECE_LEN], i + MIN_PIECE_LEN) != -1
+        for i in range(n - MIN_PIECE_LEN)
     )
 
 

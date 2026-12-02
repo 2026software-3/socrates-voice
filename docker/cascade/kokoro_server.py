@@ -15,13 +15,13 @@ SAMPLE_RATE = 24000
 # 所以「無聲」必須是成功回應，而不是錯誤。
 SILENCE_SECONDS = 0.05
 SILENCE = bytes(int(SAMPLE_RATE * SILENCE_SECONDS) * 2)
-SPEAKABLE = re.compile(r'\w')
-WARMUP_TEXT = '你好，歡迎使用語音對話。'
+SPEAKABLE = re.compile(r"\w")
+WARMUP_TEXT = "你好，歡迎使用語音對話。"
 
 
 class SpeechRequest(BaseModel):
     input: str = Field(min_length=1)
-    response_format: str = 'pcm'
+    response_format: str = "pcm"
 
 
 def render_pcm(synthesize, text, cancelled):
@@ -37,7 +37,7 @@ def render_pcm(synthesize, text, cancelled):
     samples = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
     if samples.size == 0:
         return SILENCE
-    return (np.clip(samples, -1.0, 1.0 - 1.0 / 32768) * 32768).astype('<i2').tobytes()
+    return (np.clip(samples, -1.0, 1.0 - 1.0 / 32768) * 32768).astype("<i2").tobytes()
 
 
 def create_app(synthesize):
@@ -45,14 +45,14 @@ def create_app(synthesize):
     # 用 asyncio 鎖排隊，等待中的請求不佔用執行緒池，/health 也不會被它們擠掉。
     lock = asyncio.Lock()
 
-    @app.get('/health')
+    @app.get("/health")
     async def health():
-        return {'status': 'ok'}
+        return {"status": "ok"}
 
-    @app.post('/v1/audio/speech')
+    @app.post("/v1/audio/speech")
     async def speech(request: SpeechRequest, http_request: Request):
-        if request.response_format != 'pcm' or not request.input.strip():
-            raise HTTPException(status_code=400, detail='invalid speech request')
+        if request.response_format != "pcm" or not request.input.strip():
+            raise HTTPException(status_code=400, detail="invalid speech request")
 
         cancelled = threading.Event()
 
@@ -77,10 +77,14 @@ def create_app(synthesize):
         try:
             audio = work.result()
         except Exception:
-            raise HTTPException(status_code=500, detail='speech synthesis failed') from None
+            raise HTTPException(status_code=500, detail="speech synthesis failed") from None
         if audio is None:
             return Response(status_code=499)
-        return Response(audio, media_type='application/octet-stream', headers={'X-Sample-Rate': str(SAMPLE_RATE)})
+        return Response(
+            audio,
+            media_type="application/octet-stream",
+            headers={"X-Sample-Rate": str(SAMPLE_RATE)},
+        )
 
     return app
 
@@ -96,16 +100,16 @@ def make_synthesizer(pipeline, voice):
 def main():
     from kokoro import KPipeline
 
-    pipeline = KPipeline(lang_code='z', device='cuda')
-    voice = os.environ.get('KOKORO_VOICE', 'zm_yunjian')
+    pipeline = KPipeline(lang_code="z", device="cuda")
+    voice = os.environ.get("KOKORO_VOICE", "zm_yunjian")
     pipeline.load_voice(voice)
     synthesize = make_synthesizer(pipeline, voice)
     # 預熱：第一次推論會做延遲載入與 CUDA 核心初始化，先在啟動時付掉，/health 才代表真的可用。
     if not list(synthesize(WARMUP_TEXT)):
-        raise RuntimeError('Kokoro warm-up produced no audio')
+        raise RuntimeError("Kokoro warm-up produced no audio")
 
-    uvicorn.run(create_app(synthesize), host='0.0.0.0', port=8100, access_log=False)
+    uvicorn.run(create_app(synthesize), host="0.0.0.0", port=8100, access_log=False)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

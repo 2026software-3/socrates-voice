@@ -4,12 +4,11 @@ import unittest
 
 import numpy as np
 from fastapi.testclient import TestClient
-
 from kokoro_server import SILENCE, create_app, make_synthesizer, render_pcm
 
 
-def post_speech(client, text='你好'):
-    return client.post('/v1/audio/speech', json={'input': text, 'response_format': 'pcm'})
+def post_speech(client, text="你好"):
+    return client.post("/v1/audio/speech", json={"input": text, "response_format": "pcm"})
 
 
 class SpeechContractTest(unittest.TestCase):
@@ -19,50 +18,59 @@ class SpeechContractTest(unittest.TestCase):
             return [np.array([0.0, 0.5, -0.5], dtype=np.float32)]
 
         with TestClient(create_app(synthesize)) as client:
-            response = client.post('/v1/audio/speech', json={
-                'model': 'kokoro', 'voice': 'zm_yunjian', 'input': '你好',
-                'response_format': 'pcm', 'stream': True, 'language': 'Chinese',
-            })
+            response = client.post(
+                "/v1/audio/speech",
+                json={
+                    "model": "kokoro",
+                    "voice": "zm_yunjian",
+                    "input": "你好",
+                    "response_format": "pcm",
+                    "stream": True,
+                    "language": "Chinese",
+                },
+            )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers['x-sample-rate'], '24000')
-        self.assertEqual(response.content, b'\x00\x00\x00\x40\x00\xc0')
+        self.assertEqual(response.headers["x-sample-rate"], "24000")
+        self.assertEqual(response.content, b"\x00\x00\x00\x40\x00\xc0")
 
     def test_failed_synthesis_does_not_expose_internal_errors(self):
         def fail(_text):
-            raise RuntimeError('internal secret')
+            raise RuntimeError("internal secret")
 
         with TestClient(create_app(fail)) as client:
             response = post_speech(client)
         self.assertEqual(response.status_code, 500)
-        self.assertNotIn('internal secret', response.text)
+        self.assertNotIn("internal secret", response.text)
 
     def test_rejects_unsupported_format(self):
         with TestClient(create_app(lambda _: [])) as client:
-            response = client.post('/v1/audio/speech', json={'input': '你好', 'response_format': 'mp3'})
+            response = client.post(
+                "/v1/audio/speech", json={"input": "你好", "response_format": "mp3"}
+            )
         self.assertEqual(response.status_code, 400)
 
     def test_rejects_whitespace_only_input(self):
         with TestClient(create_app(lambda _: [])) as client:
-            response = post_speech(client, '  \n')
+            response = post_speech(client, "  \n")
         self.assertEqual(response.status_code, 400)
 
 
 class UnspeakableTextTest(unittest.TestCase):
     def test_punctuation_symbols_and_emoji_return_silence_without_calling_the_model(self):
         def must_not_run(_text):
-            raise AssertionError('model should not be called')
+            raise AssertionError("model should not be called")
 
         with TestClient(create_app(must_not_run)) as client:
-            for text in ['…', '。', '——', '- ', '• ', '😀', '？！']:
+            for text in ["…", "。", "——", "- ", "• ", "😀", "？！"]:
                 with self.subTest(text=text):
                     response = post_speech(client, text)
                     self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.headers['x-sample-rate'], '24000')
+                    self.assertEqual(response.headers["x-sample-rate"], "24000")
                     self.assertEqual(response.content, SILENCE)
 
     def test_speakable_text_that_yields_no_audio_returns_silence(self):
         with TestClient(create_app(lambda _: [])) as client:
-            response = post_speech(client, '你好')
+            response = post_speech(client, "你好")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, SILENCE)
 
@@ -74,20 +82,21 @@ class UnspeakableTextTest(unittest.TestCase):
 
 class ConcurrencyTest(unittest.TestCase):
     def test_requests_are_synthesized_one_at_a_time(self):
-        state = {'active': 0, 'peak': 0}
+        state = {"active": 0, "peak": 0}
         guard = threading.Lock()
 
         def synthesize(_text):
             with guard:
-                state['active'] += 1
-                state['peak'] = max(state['peak'], state['active'])
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
             time.sleep(0.05)
             with guard:
-                state['active'] -= 1
+                state["active"] -= 1
             return [np.array([0.1], dtype=np.float32)]
 
         codes = []
         with TestClient(create_app(synthesize)) as client:
+
             def call():
                 codes.append(post_speech(client).status_code)
 
@@ -97,7 +106,7 @@ class ConcurrencyTest(unittest.TestCase):
             for thread in threads:
                 thread.join()
         self.assertEqual(codes, [200] * 4)
-        self.assertEqual(state['peak'], 1)
+        self.assertEqual(state["peak"], 1)
 
     def test_health_stays_responsive_while_requests_are_queued(self):
         release = threading.Event()
@@ -112,7 +121,7 @@ class ConcurrencyTest(unittest.TestCase):
                 thread.start()
             time.sleep(0.2)
             started = time.monotonic()
-            health = client.get('/health')
+            health = client.get("/health")
             elapsed = time.monotonic() - started
             release.set()
             for thread in threads:
@@ -133,13 +142,15 @@ class CancellationTest(unittest.TestCase):
                     cancelled.set()
                 yield np.array([0.1], dtype=np.float32)
 
-        self.assertIsNone(render_pcm(synthesize, '你好', cancelled))
+        self.assertIsNone(render_pcm(synthesize, "你好", cancelled))
         self.assertEqual(produced, [0, 1])
 
     def test_render_cancelled_before_start_returns_none_for_single_chunk(self):
         cancelled = threading.Event()
         cancelled.set()
-        self.assertIsNone(render_pcm(lambda _: [np.array([0.1], dtype=np.float32)], '你好', cancelled))
+        self.assertIsNone(
+            render_pcm(lambda _: [np.array([0.1], dtype=np.float32)], "你好", cancelled)
+        )
 
 
 class SynthesizerTest(unittest.TestCase):
@@ -155,13 +166,13 @@ class SynthesizerTest(unittest.TestCase):
 
         def pipeline(text, voice):
             calls.append((text, voice))
-            yield 'g', 'p', self.Chunk([0.25])
-            yield 'g', 'p', self.Chunk([-0.25])
+            yield "g", "p", self.Chunk([0.25])
+            yield "g", "p", self.Chunk([-0.25])
 
-        chunks = list(make_synthesizer(pipeline, 'zm_yunjian')('你好'))
-        self.assertEqual(calls, [('你好', 'zm_yunjian')])
+        chunks = list(make_synthesizer(pipeline, "zm_yunjian")("你好"))
+        self.assertEqual(calls, [("你好", "zm_yunjian")])
         self.assertEqual([chunk.tolist() for chunk in chunks], [[0.25], [-0.25]])
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

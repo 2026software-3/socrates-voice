@@ -17,6 +17,7 @@ WHISPER_INITIAL_PROMPT（所有請求共用的提示詞，預設空，即不帶�
 輸出幾乎全是提示詞內的詞時（模型把提示詞當辨識結果吐出來），回空字串，見 whisper_echo.py。
 WHISPER_VAD（預設 1）：先用 Silero VAD 濾掉無語音的片段。帶提示詞時一定要開：實測 small 遇到靜音或雜訊會把提示詞整段當成辨識結果吐出來。
 """
+
 import io
 import json
 import os
@@ -27,9 +28,9 @@ if "_WHISPER_REEXEC" not in os.environ:
     try:
         import nvidia
 
-        root = list(nvidia.__path__)[0]
+        root = next(iter(nvidia.__path__))
         libs = [f"{root}/{d}/lib" for d in ("cublas", "cudnn")]
-        os.environ["LD_LIBRARY_PATH"] = ":".join(libs + [os.environ.get("LD_LIBRARY_PATH", "")])
+        os.environ["LD_LIBRARY_PATH"] = ":".join([*libs, os.environ.get("LD_LIBRARY_PATH", "")])
     except ImportError:
         pass
     os.environ["_WHISPER_REEXEC"] = "1"
@@ -57,6 +58,7 @@ try:
     def gpu_mb():
         return round(pynvml.nvmlDeviceGetMemoryInfo(_gpu).used / 2**20)
 except Exception:  # 沒有 GPU 或沒裝 pynvml
+
     def gpu_mb():
         return None
 
@@ -66,15 +68,24 @@ app = FastAPI()
 
 
 @app.post("/v1/audio/transcriptions")
-def transcribe(file: UploadFile = File(...), model_name: str = Form("", alias="model"),
-               language: str = Form(""), prompt: str = Form("")):
+def transcribe(
+    file: UploadFile = File(...),
+    model_name: str = Form("", alias="model"),
+    language: str = Form(""),
+    prompt: str = Form(""),
+):
     # 同步函式由 FastAPI 放進 threadpool；CTranslate2 的 transcribe 可多執行緒並行
     started = time.time()
     audio = file.file.read()
     used_prompt = pick_prompt(prompt, INITIAL_PROMPT)
-    segments, info = model.transcribe(io.BytesIO(audio), language=language or None, beam_size=5,
-                                    initial_prompt=used_prompt, vad_filter=VAD,
-                                    condition_on_previous_text=False)
+    segments, info = model.transcribe(
+        io.BytesIO(audio),
+        language=language or None,
+        beam_size=5,
+        initial_prompt=used_prompt,
+        vad_filter=VAD,
+        condition_on_previous_text=False,
+    )
     spoken = "".join(s.text for s in segments if keep_segment(s.no_speech_prob, s.avg_logprob))
     text = strip_credits(normalize(spoken.strip(), info.language))
     echoed = is_prompt_echo(text, used_prompt)
@@ -83,15 +94,29 @@ def transcribe(file: UploadFile = File(...), model_name: str = Form("", alias="m
     elapsed = time.time() - started
     if PERF_LOG:
         with open(PERF_LOG, "a") as f:
-            f.write(json.dumps({
-                "ts": round(started), "model": MODEL, "device": DEVICE, "compute": COMPUTE,
-                "audio_s": round(info.duration, 2), "elapsed_s": round(elapsed, 3),
-                "rtf": round(elapsed / info.duration, 4) if info.duration else None,
-                "upload_bytes": len(audio), "prompt_echo_dropped": echoed, "gpu_used_mb": gpu_mb(),
-            }) + "\n")
+            f.write(
+                json.dumps(
+                    {
+                        "ts": round(started),
+                        "model": MODEL,
+                        "device": DEVICE,
+                        "compute": COMPUTE,
+                        "audio_s": round(info.duration, 2),
+                        "elapsed_s": round(elapsed, 3),
+                        "rtf": round(elapsed / info.duration, 4) if info.duration else None,
+                        "upload_bytes": len(audio),
+                        "prompt_echo_dropped": echoed,
+                        "gpu_used_mb": gpu_mb(),
+                    }
+                )
+                + "\n"
+            )
     return {"text": text}
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host=os.environ.get("WHISPER_HOST", "127.0.0.1"),
-                port=int(os.environ.get("WHISPER_PORT", "8000")))
+    uvicorn.run(
+        app,
+        host=os.environ.get("WHISPER_HOST", "127.0.0.1"),
+        port=int(os.environ.get("WHISPER_PORT", "8000")),
+    )
