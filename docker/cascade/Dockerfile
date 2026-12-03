@@ -1,16 +1,24 @@
-FROM nvidia/cuda:13.0.2-devel-ubuntu24.04
+# Standalone Kokoro trilingual TTS image (CUDA GPU or CPU fallback; zero sglang-omni).
+FROM python:3.12-slim
 
-ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 PIP_BREAK_SYSTEM_PACKAGES=1 PYTHONUNBUFFERED=1
+ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 PYTHONUNBUFFERED=1
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-pip python3-venv python3-dev git ffmpeg sox libsox-dev libsndfile1 build-essential ca-certificates \
+    && apt-get install -y --no-install-recommends espeak-ng ffmpeg libsndfile1 libgomp1 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install sglang-omni==0.2.0 opencc-python-reimplemented
-# Kokoro 的依賴放進獨立虛擬環境，避免更改 cascade 的套件版本；重用映像已有的 CUDA PyTorch。
-RUN python3 -m venv --system-site-packages /opt/kokoro \
-    && /opt/kokoro/bin/pip install 'kokoro==0.9.4' 'misaki[zh]==0.9.4'
+RUN pip install \
+    torch \
+    'kokoro==0.9.4' \
+    'misaki[zh,en]==0.9.4' \
+    opencc-python-reimplemented \
+    fastapi \
+    uvicorn \
+    numpy \
+    pydantic
 
+ENV KOKORO_DEVICE=auto
 WORKDIR /app
-COPY docker/cascade/kokoro_server.py docker/cascade/tts_adapter.py docker/cascade/patch_dialog.py docker/cascade/launch.yaml docker/cascade/entrypoint.sh /app/
+COPY docker/cascade/kokoro_server.py docker/cascade/entrypoint.sh /app/
 RUN chmod +x /app/entrypoint.sh
 ENTRYPOINT ["/app/entrypoint.sh"]
+CMD ["tts"]

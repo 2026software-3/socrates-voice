@@ -37,12 +37,34 @@ class CreditsTest(unittest.TestCase):
             "這是你自己決定要不要留下來的 把他選擇",
         )
 
+    def test_english_and_spanish_outros_are_dropped(self):
+        for outro in [
+            "Thank you for watching.",
+            "Thanks for watching this video!",
+            "Please like and subscribe!",
+            "Gracias por ver este video.",
+            "Suscríbete al canal!",
+        ]:
+            with self.subTest(outro=outro):
+                self.assertEqual(strip_credits(outro), "")
+        self.assertEqual(
+            strip_credits("I think justice matters. Subtitles by Amara.org"),
+            "I think justice matters.",
+        )
+        self.assertEqual(
+            strip_credits("La justicia es importante. Subtítulos realizados por Comunidad."),
+            "La justicia es importante.",
+        )
+
     def test_real_speech_about_these_topics_stays(self):
         for text in [
             "我覺得訂閱制不公平",
             "他不吝嗇自己的時間",
             "字幕讓我更容易理解",
             "謝謝你的觀看建議",
+            "I subscribe to the utilitarian view.",
+            "We need to watch how power is distributed.",
+            "No debemos suscribir cualquier contrato injusto.",
         ]:
             self.assertEqual(strip_credits(text), text)
 
