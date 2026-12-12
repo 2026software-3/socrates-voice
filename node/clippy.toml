@@ -1,0 +1,5 @@
+allow-unwrap-in-tests = true
+
+disallowed-methods = [
+  { path = "std::thread::sleep", reason = "會卡住 tokio worker；async 程式用 tokio::time::sleep，測試改等明確事件（見 scripts/test-flake-lint/README.md）" },
+]
