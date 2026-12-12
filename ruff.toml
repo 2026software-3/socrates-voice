@@ -1,12 +1,12 @@
-# Python 的 lint 與格式化（只管 docker/ 與 scripts/ 的 .py；後端是 Rust、前端是 TS，不在範圍內）。
+# Python 的 lint 與格式化（services/ 與 bench/ 的 .py；Rust 節點用 cargo fmt／clippy）。
 # 指令（在 repo 根目錄）：
 #   uvx ruff check          # lint
 #   uvx ruff format --check # 格式檢查
-# CI 用的 ruff 版本固定在 .github/workflows/python-lint.yml。
+# CI 用的 ruff 版本固定在 .github/workflows/ci.yml。
 
-target-version = "py312" # docker/cascade/whisper.Dockerfile 用 python:3.12
+target-version = "py312" # services/asr/Dockerfile 用 python:3.12
 line-length = 100
-include = ["docker/**/*.py", "scripts/**/*.py"]
+include = ["services/**/*.py", "bench/**/*.py"]
 
 [lint]
 # 明列規則，不跟著 ruff 版本的預設值變動。

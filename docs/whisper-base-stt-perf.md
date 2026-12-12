@@ -7,7 +7,7 @@
 - GPU：NVIDIA GeForce RTX 4050 Laptop（6 GB），WSL2；無任何負載時已佔 221 MiB（顯示用，下表「增量」已扣除）
 - faster-whisper 1.2.1（CTranslate2 4.8.4），模型 `base`（約 74M 參數），beam_size 5，指定語言
 - 測試音檔為合成語音（edge-tts 產生，不含真實學生資料）：中、英各一段 4 秒與一段約 55 秒
-- 後端接法：`OPENAI_STT_BASE_URL=http://127.0.0.1:8000/v1`、`OPENAI_STT_MODEL=whisper-base`，服務見 `scripts/whisper-server.py`
+- 後端接法：`OPENAI_STT_BASE_URL=http://127.0.0.1:8000/v1`、`OPENAI_STT_MODEL=whisper-base`，服務見 `services/asr/whisper-server.py`
 
 ## GPU 記憶體
 
@@ -44,7 +44,7 @@
 
 ## 結論
 
-- Whisper base 在這張 6 GB 顯卡上只佔約 0.3–0.4 GB，GPU 與對話服務（資源上限見 `docker-compose.ntnu.yml`）不衝突；CPU int8 也夠快（長音檔 RTF 約 0.04），沒有 GPU 時可行。
+- Whisper base 在這張 6 GB 顯卡上只佔約 0.3–0.4 GB，GPU 與對話服務（資源上限見 socrates-chat repo 的 `docker-compose.ntnu.yml`）不衝突；CPU int8 也夠快（長音檔 RTF 約 0.04），沒有 GPU 時可行。
 - 瓶頸不在顯存而在序列化：並行請求排隊，8 人同時送 1 分鐘長錄音要等約 12 秒；一般短句（數秒）幾乎無感。
 - 服務以 `WHISPER_PERF_LOG` 可逐請求記錄耗時與 GPU 使用量（不含辨識文字），可用來收集真實使用時的數據。
 
@@ -95,7 +95,7 @@
 
 ## 用 initial_prompt 帶入課堂術語（2026-10-26 補測）
 
-`scripts/whisper-server.py` 新增 `WHISPER_INITIAL_PROMPT` 與 `WHISPER_VAD`（預設開）。本節測試時，預設提示詞是哲學術語清單（蘇格拉底、柏拉圖、產婆術、未經檢視的人生、無知之知、德爾菲神諭、詰問法、美德即知識）；**後來已改為預設不帶提示詞**，見文末「目前的預設與建議」。
+`services/asr/whisper-server.py` 新增 `WHISPER_INITIAL_PROMPT` 與 `WHISPER_VAD`（預設開）。本節測試時，預設提示詞是哲學術語清單（蘇格拉底、柏拉圖、產婆術、未經檢視的人生、無知之知、德爾菲神諭、詰問法、美德即知識）；**後來已改為預設不帶提示詞**，見文末「目前的預設與建議」。
 
 ### 測試設計
 
@@ -242,7 +242,7 @@
 
 ## 目前的預設與建議（2026-10-26）
 
-依上面的實測，`scripts/whisper-server.py` 已改為**預設不帶提示詞**：
+依上面的實測，`services/asr/whisper-server.py` 已改為**預設不帶提示詞**：
 
 - `WHISPER_INITIAL_PROMPT` 預設為空。請求帶 OpenAI 的 `prompt` 欄位時用請求的；沒有才用 `WHISPER_INITIAL_PROMPT`；兩者都沒有就不帶。這個選擇由 `whisper_echo.py` 的 `pick_prompt()` 決定，`scripts/test_whisper_echo.py` 有單元測試（共 10 項通過）。
 - 洩漏過濾只在有提示詞時才會動作；沒帶提示詞時一律不過濾。

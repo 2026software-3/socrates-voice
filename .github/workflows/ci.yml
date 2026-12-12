@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python（ruff、單元測試）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff@0.17.6 check
+      - run: uvx ruff@0.17.6 format --check
+      # TTS／ASR 契約測試：只用假合成與假模型，不需要 GPU 或模型檔。
+      - name: TTS 契約測試
+        working-directory: services/tts
+        run: >-
+          uv run --no-project --with fastapi --with httpx --with numpy --with pydantic
+          --with uvicorn --with opencc-python-reimplemented python -m unittest -v test_kokoro_server
+      - name: ASR 文字處理測試
+        working-directory: services/asr
+        run: >-
+          uv run --no-project --with opencc-python-reimplemented python -m unittest -v
+          test_whisper_text test_whisper_echo

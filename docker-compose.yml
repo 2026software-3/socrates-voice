@@ -1,0 +1,67 @@
+# 語音服務節點：Kokoro 三語 TTS 加 Whisper ASR。兩個都是無狀態的 OpenAI 相容 HTTP 服務，沒有驗證。
+# 埠只綁 BIND_ADDRS 指定的位址（預設只有本機）；加入 tailnet 時設成本機的 tailnet IP，不要綁 0.0.0.0。
+#
+#   BIND_ADDR=100.x.y.z docker compose up -d --build
+#
+# 本體（socrates-chat）在管理頁登錄的網址：
+#   TTS  http://<BIND_ADDR>:8100/v1   探測 /health
+#   ASR  http://<BIND_ADDR>:8101/v1   探測 /openapi.json
+# NVIDIA GPU 的 ASR：疊 docker-compose.asr-gpu.yml；TTS 的 GPU 保留在下面 deploy 區塊（沒有 GPU 時刪掉它）。
+name: socrates-voice
+
+services:
+  tts:
+    build:
+      context: services/tts
+    image: socrates-voice-tts:latest
+    command: ["tts"]
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${TTS_PORT:-8100}:8100"
+    logging: &logging
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "5"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # 第一次啟動要載入模型；misaki 首次還會下載 spaCy en_core_web_sm
+      start_period: 240s
+
+  asr:
+    build:
+      context: services/asr
+    image: socrates-voice-asr:latest
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      WHISPER_MODEL: small
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE: int8
+      WHISPER_HOST: 0.0.0.0
+      WHISPER_PORT: "8101"
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${ASR_PORT:-8101}:8101"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8101/openapi.json', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+
+volumes:
+  hf_cache:

@@ -1,4 +1,4 @@
-# 預設是 CPU 版；NVIDIA GPU 版用 build arg WHISPER_GPU=1（加裝 cuBLAS、cuDNN 9），搭配 docker-compose.whisper-gpu.yml。
+# 預設是 CPU 版；NVIDIA GPU 版用 build arg WHISPER_GPU=1（加裝 cuBLAS、cuDNN 9），搭配 docker-compose.asr-gpu.yml。
 FROM python:3.12-slim
 
 ARG WHISPER_GPU=0
@@ -7,5 +7,5 @@ RUN pip install faster-whisper fastapi uvicorn python-multipart nvidia-ml-py "av
 RUN if [ "$WHISPER_GPU" = "1" ]; then pip install nvidia-cublas-cu12 nvidia-cudnn-cu12; fi
 
 WORKDIR /app
-COPY scripts/whisper-server.py scripts/whisper_text.py scripts/whisper_echo.py /app/
+COPY whisper-server.py whisper_text.py whisper_echo.py /app/
 CMD ["python", "whisper-server.py"]

@@ -13,7 +13,7 @@ WHISPER_COMPUTE（預設 float16；CPU 用 int8）、WHISPER_PERF_LOG（每個�
 WHISPER_INITIAL_PROMPT（所有請求共用的提示詞，預設空，即不帶）。
 請求帶 OpenAI 的 `prompt` 欄位時用請求的，沒有才用 WHISPER_INITIAL_PROMPT。
 預設不帶提示詞：Common Voice 實測它對一般句子沒有穩定的好處，還會讓 2–3 秒的短句變成空字串；
-只在活動題目有術語、確實需要時才由請求帶入（見 docs/specs/whisper-base-stt-perf.md）。
+只在活動題目有術語、確實需要時才由請求帶入（見 docs/whisper-base-stt-perf.md）。
 輸出幾乎全是提示詞內的詞時（模型把提示詞當辨識結果吐出來），回空字串，見 whisper_echo.py。
 WHISPER_VAD（預設 1）：先用 Silero VAD 濾掉無語音的片段。帶提示詞時一定要開：實測 small 遇到靜音或雜訊會把提示詞整段當成辨識結果吐出來。
 """
