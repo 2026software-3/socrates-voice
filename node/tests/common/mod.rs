@@ -218,10 +218,13 @@ impl Harness {
             .expect("timed out waiting for a frame")
     }
 
+    /// 下一個文字事件；沿途的二進位（音訊）訊框略過。
     pub async fn next_text(&mut self) -> Value {
-        match self.next().await.expect("session ended early") {
-            Frame::Text(text) => serde_json::from_str(&text).unwrap(),
-            Frame::Binary(_) => panic!("expected a text frame"),
+        loop {
+            match self.next().await.expect("session ended early") {
+                Frame::Text(text) => return serde_json::from_str(&text).unwrap(),
+                Frame::Binary(_) => {}
+            }
         }
     }
 

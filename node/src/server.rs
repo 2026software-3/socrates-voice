@@ -75,7 +75,7 @@ async fn session(State(s): State<Server>, upgrade: WebSocketUpgrade) -> Response
     // 場次數加一與上限檢查在同一個原子操作內，併發連線不會超過上限
     let taken = s
         .sessions
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
             (n < s.engine.max_sessions).then_some(n + 1)
         });
     if taken.is_err() {

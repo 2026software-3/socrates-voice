@@ -1,7 +1,8 @@
 # 語音服務節點：Kokoro 三語 TTS 加 Whisper ASR。兩個都是無狀態的 OpenAI 相容 HTTP 服務，沒有驗證。
 # 埠只綁 BIND_ADDRS 指定的位址（預設只有本機）；加入 tailnet 時設成本機的 tailnet IP，不要綁 0.0.0.0。
 #
-#   BIND_ADDR=100.x.y.z docker compose up -d --build
+#   BIND_ADDR=100.x.y.z docker compose up -d --build                 # 只開 ASR／TTS
+#   BIND_ADDR=100.x.y.z docker compose --profile node up -d --build   # 加上語音節點
 #
 # 本體（socrates-chat）在管理頁登錄的網址：
 #   TTS  http://<BIND_ADDR>:8100/v1   探測 /health
@@ -63,5 +64,41 @@ services:
       retries: 3
       start_period: 120s
 
+  # 語音節點（profile node）：本體在管理頁登錄它的網址 http://<BIND_ADDR>:8300；它再連上面的 tts／asr。
+  models:
+    profiles: ["node"]
+    image: curlimages/curl:8.11.1
+    user: root
+    entrypoint: ["sh", "/fetch-models.sh"]
+    environment:
+      MODELS_DIR: /models
+    volumes:
+      - voice_models:/models
+      - ./node/fetch-models.sh:/fetch-models.sh:ro
+
+  node:
+    profiles: ["node"]
+    build:
+      context: node
+    image: socrates-voice-node:latest
+    restart: unless-stopped
+    depends_on:
+      models:
+        condition: service_completed_successfully
+      tts:
+        condition: service_healthy
+      asr:
+        condition: service_healthy
+    environment:
+      ASR_URLS: http://asr:8101/v1
+      TTS_URLS: http://tts:8100/v1
+      MAX_SESSIONS: ${NODE_MAX_SESSIONS:-4}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${NODE_PORT:-8300}:8300"
+    volumes:
+      - voice_models:/models:ro
+    logging: *logging
+
 volumes:
   hf_cache:
+  voice_models:
