@@ -37,9 +37,9 @@
 | 文字 `utterance.discarded` | `{"reason":"empty_transcript"}` |
 | 文字 `turn.ready` | `{"text"}`，節點累積的完整一輪（說完、辨識都完成）；本體收到後走 `submit_message` |
 | 二進位 | 回覆音訊：前 4 位元組為大端 `reply_id`，其後 PCM16 小端、24 kHz、單聲道。本體丟棄 `reply_id` 不是目前回覆的訊框 |
-| 文字 `reply.heard` | `{"reply_id","chars"}`，學生聽到的字數推算；每次 `playback.position` 與 `reply.cancel` 後各回一次，本體每次覆寫保存 |
+| 文字 `reply.heard` | `{"reply_id","chars"}`，學生聽到的字數推算；每次 `playback.position`、`reply.cancel` 之後各回一次，`reply.failed` 之前也回一次。沒有送出任何音訊時為 0 |
 | 文字 `reply.done` | `{"reply_id"}`，文字與音訊都送完 |
-| 文字 `reply.failed` | `{"reply_id","code":"tts_failed"}` |
+| 文字 `reply.failed` | `{"reply_id","code":"tts_failed"}`；前面一定先送一則 `reply.heard` |
 | 文字 `error` | `{"code":"asr_failed"\|"vad_failed","recoverable":bool}`；`recoverable:false` 時節點隨後關閉連線 |
 
 規則：

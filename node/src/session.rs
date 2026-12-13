@@ -286,13 +286,17 @@ impl Session {
         true
     }
 
-    /// 回報學生聽到的字數：回覆沒送出任何音訊就是 0。
-    fn send_heard(&self, reply_id: u32) -> bool {
-        let chars = if self.last_reply_has_audio {
+    /// 學生聽到的字數：回覆沒送出任何音訊就是 0。
+    fn heard_chars(&self) -> usize {
+        if self.last_reply_has_audio {
             self.heard.estimated_heard()
         } else {
             0
-        };
+        }
+    }
+
+    fn send_heard(&self, reply_id: u32) -> bool {
+        let chars = self.heard_chars();
         self.send(&json!({"type": "reply.heard", "reply_id": reply_id, "chars": chars}))
     }
 
@@ -465,7 +469,11 @@ impl Session {
                 if active_id == Some(reply_id) {
                     self.active = None;
                     self.engine.metrics.failure(failure::TTS);
-                    return self.send(&json!({
+                    // 先報告聽到多少（本體據此決定下一句要不要併進這一則），再報失敗
+                    let chars = self.heard_chars();
+                    return self.send(
+                        &json!({"type": "reply.heard", "reply_id": reply_id, "chars": chars}),
+                    ) && self.send(&json!({
                         "type": "reply.failed", "reply_id": reply_id, "code": "tts_failed"
                     }));
                 }
