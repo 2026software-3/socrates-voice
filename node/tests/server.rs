@@ -7,10 +7,17 @@ use std::sync::{Arc, atomic::AtomicBool};
 use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use socrates_voice_node::server::router;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use socrates_voice_node::server::router_with_token;
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{Message, client::IntoClientRequest, http::header::AUTHORIZATION},
+};
 
 async fn serve(max_sessions: usize) -> String {
+    serve_with_token(max_sessions, None).await
+}
+
+async fn serve_with_token(max_sessions: usize, token: Option<&str>) -> String {
     let mut engine = engine(
         ScriptedAsr::new(vec![ok("你好")]),
         FakeTts::new(48_000),
@@ -19,10 +26,9 @@ async fn serve(max_sessions: usize) -> String {
     engine.max_sessions = max_sessions;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let app = router_with_token(Arc::new(engine), token.map(str::to_string));
     tokio::spawn(async move {
-        axum::serve(listener, router(Arc::new(engine)))
-            .await
-            .unwrap();
+        axum::serve(listener, app).await.unwrap();
     });
     addr.to_string()
 }
@@ -121,10 +127,56 @@ async fn a_full_exchange_over_a_real_websocket() {
         .text()
         .await
         .unwrap();
+    // 漏斗由本體依節點事件彙總，節點自己的 /metrics 不再重複計算
+    assert!(!metrics.contains("funnel_total"), "{metrics}");
     assert!(
-        metrics.contains("socrates_voice_node_funnel_total{stage=\"transcribed\"} 1"),
+        metrics.contains("socrates_voice_node_sessions"),
         "{metrics}"
     );
+}
+
+#[tokio::test]
+async fn a_token_guards_the_session_and_metrics_but_not_health() {
+    let addr = serve_with_token(2, Some("s3cret")).await;
+    let client = reqwest::Client::new();
+    let health = client
+        .get(format!("http://{addr}/health"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(health.status(), 200);
+
+    let metrics_url = format!("http://{addr}/metrics");
+    let status = |auth: Option<&'static str>| {
+        let mut request = client.get(&metrics_url);
+        if let Some(token) = auth {
+            request = request.bearer_auth(token);
+        }
+        request
+    };
+    assert_eq!(status(None).send().await.unwrap().status(), 401);
+    assert_eq!(status(Some("nope")).send().await.unwrap().status(), 401);
+    assert_eq!(status(Some("s3cret")).send().await.unwrap().status(), 200);
+
+    let url = format!("ws://{addr}/v1/session");
+    match connect_async(url.as_str()).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(res)) => assert_eq!(res.status(), 401),
+        other => panic!("expected an HTTP 401, got {:?}", other.map(|_| ())),
+    }
+    let mut wrong = url.as_str().into_client_request().unwrap();
+    wrong
+        .headers_mut()
+        .insert(AUTHORIZATION, "Bearer nope".parse().unwrap());
+    match connect_async(wrong).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(res)) => assert_eq!(res.status(), 401),
+        other => panic!("expected an HTTP 401, got {:?}", other.map(|_| ())),
+    }
+    let mut right = url.as_str().into_client_request().unwrap();
+    right
+        .headers_mut()
+        .insert(AUTHORIZATION, "Bearer s3cret".parse().unwrap());
+    let (mut ws, _) = connect_async(right).await.unwrap();
+    ws.close(None).await.unwrap();
 }
 
 #[tokio::test]

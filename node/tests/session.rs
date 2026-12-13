@@ -66,6 +66,21 @@ async fn a_noise_click_is_not_sent_to_recognition() {
 }
 
 #[tokio::test]
+async fn a_too_short_utterance_is_reported_without_asr_or_a_turn() {
+    let asr = ScriptedAsr::new(vec![ok("好")]);
+    let mut h = Harness::start(engine(asr.clone(), tts(), &no_vad_failure())).await;
+    h.say(1).await;
+    let (short, seen) = h.until("utterance.too_short").await;
+    assert_eq!(short["type"], "utterance.too_short");
+    // 太短不送辨識，也不送 speech.stopped（瀏覽器不會因此收到任何事件）
+    assert!(!seen.contains(&"speech.stopped".to_string()), "{seen:?}");
+    assert_eq!(asr.calls.load(Ordering::SeqCst), 0);
+    h.say(20).await;
+    let (turn, _) = h.until("turn.ready").await;
+    assert_eq!(turn["text"], "好");
+}
+
+#[tokio::test]
 async fn an_empty_transcript_is_discarded_without_a_turn() {
     let asr = ScriptedAsr::new(vec![ok("  "), ok("好")]);
     let mut h = Harness::start(engine(asr, tts(), &no_vad_failure())).await;

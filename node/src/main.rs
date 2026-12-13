@@ -52,9 +52,12 @@ async fn main() {
             } => {}
         }
     };
-    if let Err(e) = axum::serve(listener, server::router(engine))
-        .with_graceful_shutdown(shutdown)
-        .await
+    if let Err(e) = axum::serve(
+        listener,
+        server::router_with_token(engine, config.token.clone()),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
     {
         tracing::error!(kind = ?e.kind(), "server stopped");
         std::process::exit(1);

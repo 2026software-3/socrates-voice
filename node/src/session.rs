@@ -14,7 +14,7 @@ use tokio::{
 use crate::{
     backend::{ASR_RETRY_DELAYS, ASR_TOTAL_BUDGET, Asr, BackendError, Tts, transcribe_with_retry},
     heard::HeardTracker,
-    metrics::{Metrics, failure, stage},
+    metrics::{Metrics, failure},
     protocol::{self, Frame},
     sentence::SentenceSplitter,
     vad::{TurnDetector, TurnDetectorConfig, TurnEvent, TurnModel, VadModel, encode_wav_16k_mono},
@@ -345,12 +345,8 @@ impl Session {
         self.vad_failures = 0;
         for event in events {
             let ok = match event {
-                TurnEvent::SpeechStarted { .. } => {
-                    self.engine.metrics.stage(stage::SPEECH_DETECTED);
-                    self.send(&json!({"type": "speech.started"}))
-                }
+                TurnEvent::SpeechStarted { .. } => self.send(&json!({"type": "speech.started"})),
                 TurnEvent::TurnStopped { valid: true, audio } => {
-                    self.engine.metrics.stage(stage::ASR_REQUESTED);
                     if !self.send(&json!({"type": "speech.stopped"})) {
                         return false;
                     }
@@ -358,7 +354,10 @@ impl Session {
                     true
                 }
                 TurnEvent::TurnStopped { valid: false, .. } => {
-                    self.engine.metrics.stage(stage::TOO_SHORT);
+                    // 太短不送辨識；本體據此記錄漏斗，瀏覽器不受影響
+                    if !self.send(&json!({"type": "utterance.too_short"})) {
+                        return false;
+                    }
                     self.flush_pending()
                 }
             };
@@ -416,13 +415,11 @@ impl Session {
             }
         };
         if text.is_empty() {
-            self.engine.metrics.stage(stage::EMPTY_TRANSCRIPT);
             if !self.send(&json!({"type": "utterance.discarded", "reason": "empty_transcript"})) {
                 return false;
             }
             return self.flush_pending();
         }
-        self.engine.metrics.stage(stage::TRANSCRIBED);
         if !self.send(&json!({"type": "utterance.transcribed", "text": text})) {
             return false;
         }

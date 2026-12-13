@@ -19,6 +19,8 @@ pub struct Config {
     pub tts_model: String,
     pub tts_voice: Option<String>,
     pub max_sessions: usize,
+    /// 可選的 bearer 密鑰（`VOICE_NODE_TOKEN`）；未設定時不驗證。不得記入日誌。
+    pub token: Option<String>,
 }
 
 fn list(raw: Option<String>) -> Vec<String> {
@@ -61,6 +63,7 @@ impl Config {
             tts_model: non_empty("TTS_MODEL").unwrap_or_else(|| "hexgrad/Kokoro-82M".into()),
             tts_voice: non_empty("TTS_VOICE"),
             max_sessions,
+            token: non_empty("VOICE_NODE_TOKEN"),
         })
     }
 
@@ -127,6 +130,20 @@ mod tests {
             .err()
             .unwrap();
         assert!(!err.contains("http://a"));
+    }
+
+    #[test]
+    fn the_token_is_optional_and_a_blank_value_means_unset() {
+        assert!(Config::from_env(env(&BASE)).unwrap().token.is_none());
+        let mut pairs = BASE.to_vec();
+        pairs.push(("VOICE_NODE_TOKEN", "  "));
+        assert!(Config::from_env(env(&pairs)).unwrap().token.is_none());
+        pairs.pop();
+        pairs.push(("VOICE_NODE_TOKEN", "s3cret"));
+        assert_eq!(
+            Config::from_env(env(&pairs)).unwrap().token.as_deref(),
+            Some("s3cret")
+        );
     }
 
     #[test]

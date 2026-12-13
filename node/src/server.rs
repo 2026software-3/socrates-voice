@@ -1,4 +1,5 @@
 //! HTTP／WebSocket 服務：`GET /health`、`GET /metrics`、`GET /v1/session`（WebSocket）。
+//! 設定 `VOICE_NODE_TOKEN` 時，`/metrics` 與 `/v1/session` 要求 `Authorization: Bearer <token>`；`/health` 不需要。
 
 use std::sync::{
     Arc,
@@ -11,7 +12,7 @@ use axum::{
         State, WebSocketUpgrade,
         ws::{Message, WebSocket},
     },
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -31,6 +32,7 @@ const MAX_FRAME_BYTES: usize = 64 << 10;
 pub struct Server {
     engine: Arc<Engine>,
     sessions: Arc<AtomicUsize>,
+    token: Option<Arc<str>>,
 }
 
 /// 離開時把場次數減一。
@@ -43,15 +45,42 @@ impl Drop for SessionSlot {
 }
 
 pub fn router(engine: Arc<Engine>) -> Router {
+    router_with_token(engine, None)
+}
+
+/// `token` 為 `Some` 時，`/metrics` 與 `/v1/session` 要求相同的 bearer 密鑰（`/health` 例外）。
+pub fn router_with_token(engine: Arc<Engine>, token: Option<String>) -> Router {
     let server = Server {
         engine,
         sessions: Arc::default(),
+        token: token.map(Arc::from),
     };
     Router::new()
         .route("/health", get(health))
         .route("/metrics", get(metrics))
         .route("/v1/session", get(session))
         .with_state(server)
+}
+
+/// 沒設定密鑰時一律放行；設定後需要 `Authorization: Bearer <token>` 且內容相符。
+fn authorized(headers: &HeaderMap, token: Option<&str>) -> bool {
+    let Some(expected) = token else {
+        return true;
+    };
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .is_some_and(|given| same_secret(given.as_bytes(), expected.as_bytes()))
+}
+
+/// 常數時間比較，避免從回應時間推出密鑰內容。長度不同直接視為不符。
+fn same_secret(given: &[u8], expected: &[u8]) -> bool {
+    let mut diff = u8::from(given.len() != expected.len());
+    for (i, byte) in expected.iter().enumerate() {
+        diff |= byte ^ given.get(i).copied().unwrap_or(0);
+    }
+    diff == 0
 }
 
 async fn health(State(s): State<Server>) -> Json<serde_json::Value> {
@@ -63,7 +92,10 @@ async fn health(State(s): State<Server>) -> Json<serde_json::Value> {
     }))
 }
 
-async fn metrics(State(s): State<Server>) -> Response {
+async fn metrics(State(s): State<Server>, headers: HeaderMap) -> Response {
+    if !authorized(&headers, s.token.as_deref()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     (
         [(header::CONTENT_TYPE, "text/plain; version=0.0.4")],
         s.engine.metrics.render(s.sessions.load(Ordering::SeqCst)),
@@ -71,7 +103,15 @@ async fn metrics(State(s): State<Server>) -> Response {
         .into_response()
 }
 
-async fn session(State(s): State<Server>, upgrade: WebSocketUpgrade) -> Response {
+async fn session(
+    State(s): State<Server>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    // 密鑰在升級連線之前檢查，不符就回 401，連線不會建立
+    if !authorized(&headers, s.token.as_deref()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     // 場次數加一與上限檢查在同一個原子操作內，併發連線不會超過上限
     let taken = s
         .sessions

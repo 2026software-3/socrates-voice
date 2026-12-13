@@ -93,6 +93,8 @@ services:
       ASR_URLS: http://asr:8101/v1
       TTS_URLS: http://tts:8100/v1
       MAX_SESSIONS: ${NODE_MAX_SESSIONS:-4}
+      # 可選：設定後 /v1/session 與 /metrics 要求 bearer（本體的 VOICE_NODE_TOKEN 要同一組值）。密鑰放在 .env，不進版控。
+      VOICE_NODE_TOKEN: ${VOICE_NODE_TOKEN:-}
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${NODE_PORT:-8300}:8300"
     volumes:
