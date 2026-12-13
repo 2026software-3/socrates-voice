@@ -23,6 +23,7 @@ rustfft = "6"
 [dev-dependencies]
 tokio = { version = "1.53.1", features = ["test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
+base64 = "0.22"
 
 [lints.clippy]
 dbg_macro = "warn"

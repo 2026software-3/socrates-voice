@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use axum::serve::ListenerExt;
 use socrates_voice_node::{config::Config, server};
 use tracing_subscriber::EnvFilter;
 
@@ -32,6 +33,10 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    // 關閉 Nagle：語音事件是小封包，若等延遲 ACK 會每次多停頓約 40 ms（實測見 examples/latency.rs）
+    let listener = listener.tap_io(|stream| {
+        let _ = stream.set_nodelay(true);
+    });
     tracing::info!(max_sessions = config.max_sessions, "voice node ready");
     let shutdown = async {
         // docker stop 送 SIGTERM，終端機的 Ctrl-C 是 SIGINT
