@@ -22,7 +22,7 @@ use socrates_voice_node::{
 use tokio::{
     sync::{
         Notify,
-        mpsc::{self, UnboundedReceiver, UnboundedSender},
+        mpsc::{self, Sender, UnboundedReceiver},
     },
     task::JoinHandle,
 };
@@ -178,8 +178,11 @@ pub fn engine(asr: Arc<ScriptedAsr>, tts: Arc<FakeTts>, vad_fail: &Arc<AtomicBoo
     engine
 }
 
+/// 測試用的輸入佇列較大：測試會在同一個同步區段內一次塞入許多訊框（正式環境是 `INPUT_QUEUE_FRAMES`）。
+const TEST_INPUT_QUEUE: usize = 4096;
+
 pub struct Harness {
-    pub tx: UnboundedSender<Frame>,
+    pub tx: Sender<Frame>,
     pub rx: UnboundedReceiver<Frame>,
     pub task: JoinHandle<()>,
 }
@@ -194,7 +197,7 @@ impl Harness {
     }
 
     pub fn connect(engine: Engine) -> Self {
-        let (in_tx, in_rx) = mpsc::unbounded_channel();
+        let (in_tx, in_rx) = mpsc::channel(TEST_INPUT_QUEUE);
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let task = tokio::spawn(run_session(Arc::new(engine), in_rx, out_tx));
         Self {
@@ -205,11 +208,11 @@ impl Harness {
     }
 
     pub fn send(&self, value: Value) {
-        self.tx.send(Frame::Text(value.to_string())).unwrap();
+        self.tx.try_send(Frame::Text(value.to_string())).unwrap();
     }
 
     pub fn audio(&self, pcm: Vec<u8>) {
-        self.tx.send(Frame::Binary(pcm)).unwrap();
+        self.tx.try_send(Frame::Binary(pcm)).unwrap();
     }
 
     pub async fn next(&mut self) -> Option<Frame> {

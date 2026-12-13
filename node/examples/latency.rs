@@ -33,7 +33,7 @@ use socrates_voice_node::{
     backend::{HttpAsr, HttpTts, Kind, Pool},
     protocol::Frame,
     server::router,
-    session::{Engine, run_session},
+    session::{Engine, INPUT_QUEUE_FRAMES, run_session},
     vad::VadModel,
 };
 use tokio::net::TcpListener;
@@ -98,7 +98,7 @@ fn build_engine(asr_base: &str) -> Arc<Engine> {
 /// 驅動端看到的連線：通道（inproc）或 WebSocket（ws、ws+hop）。
 enum Link {
     Chan {
-        tx: tokio::sync::mpsc::UnboundedSender<Frame>,
+        tx: tokio::sync::mpsc::Sender<Frame>,
         rx: tokio::sync::mpsc::UnboundedReceiver<Frame>,
     },
     Ws(Box<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>>),
@@ -119,7 +119,7 @@ fn nodelay_tap(stream: &mut tokio::net::TcpStream) {
 impl Link {
     async fn send_text(&mut self, value: Value) {
         match self {
-            Self::Chan { tx, .. } => tx.send(Frame::Text(value.to_string())).expect("send"),
+            Self::Chan { tx, .. } => tx.send(Frame::Text(value.to_string())).await.expect("send"),
             Self::Ws(ws) => ws
                 .send(NodeMessage::text(value.to_string()))
                 .await
@@ -129,7 +129,7 @@ impl Link {
 
     async fn send_binary(&mut self, bytes: Vec<u8>) {
         match self {
-            Self::Chan { tx, .. } => tx.send(Frame::Binary(bytes)).expect("send"),
+            Self::Chan { tx, .. } => tx.send(Frame::Binary(bytes)).await.expect("send"),
             Self::Ws(ws) => ws
                 .send(NodeMessage::Binary(bytes.into()))
                 .await
@@ -374,7 +374,7 @@ async fn main() {
     // 1) 同程序：通道直接呼叫會話
     {
         let engine = build_engine(&asr_base);
-        let (to_node, from_driver) = tokio::sync::mpsc::unbounded_channel();
+        let (to_node, from_driver) = tokio::sync::mpsc::channel(INPUT_QUEUE_FRAMES);
         let (to_driver, from_node) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(run_session(engine, from_driver, to_driver));
         let mut link = Link::Chan {

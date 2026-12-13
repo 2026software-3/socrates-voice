@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use serde_json::{Value, json};
 use tokio::{
-    sync::mpsc::{self, UnboundedReceiver, UnboundedSender},
+    sync::mpsc::{self, Receiver, UnboundedSender},
     task::JoinHandle,
 };
 
@@ -28,6 +28,8 @@ const PCM_BYTES_PER_MS: f64 = 48.0;
 pub const CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 /// 連線後等 `session.start` 的時間。
 pub const START_TIMEOUT: Duration = Duration::from_secs(5);
+/// WebSocket 讀取端與會話之間最多排隊的訊框數。滿了就讓讀取端等（TCP 背壓），記憶體因此有上限。
+pub const INPUT_QUEUE_FRAMES: usize = 32;
 /// 連續幾次語音活動偵測出錯就放棄整個會話（單次出錯只重建偵測器、讓學生再說一次）。
 const MAX_CONSECUTIVE_VAD_FAILURES: u32 = 3;
 
@@ -156,11 +158,7 @@ struct Session {
 }
 
 /// 跑一場會話，直到對方結束、閒置逾時或發生不可恢復的錯誤。回傳時 `tx` 被放掉，傳輸層據此關閉連線。
-pub async fn run_session(
-    engine: Arc<Engine>,
-    mut rx: UnboundedReceiver<Frame>,
-    tx: UnboundedSender<Frame>,
-) {
+pub async fn run_session(engine: Arc<Engine>, mut rx: Receiver<Frame>, tx: UnboundedSender<Frame>) {
     let Some(iso_lang) = handshake(&engine, &mut rx, &tx).await else {
         return;
     };
@@ -214,7 +212,7 @@ pub async fn run_session(
 /// 等 `session.start`；版本或語言不合就回 `error` 並結束。
 async fn handshake(
     engine: &Engine,
-    rx: &mut UnboundedReceiver<Frame>,
+    rx: &mut Receiver<Frame>,
     tx: &UnboundedSender<Frame>,
 ) -> Option<&'static str> {
     let first = tokio::time::timeout(engine.start_timeout, async {

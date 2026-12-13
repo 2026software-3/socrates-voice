@@ -21,11 +21,11 @@ use tokio::sync::mpsc;
 
 use crate::{
     protocol::{Frame, PROTOCOL_VERSIONS},
-    session::{Engine, run_session},
+    session::{Engine, INPUT_QUEUE_FRAMES, run_session},
 };
 
-/// 一個訊框最大 1 MiB（音訊每 100 ms 約 3 KB，回覆音訊每包 9.6 KB，遠小於此）。
-const MAX_FRAME_BYTES: usize = 1 << 20;
+/// 一個訊框最大 64 KiB（本體上傳的音訊每 100 ms 約 3 KB；最大的一幀約 2 秒音訊）。
+const MAX_FRAME_BYTES: usize = 64 << 10;
 
 #[derive(Clone)]
 pub struct Server {
@@ -90,7 +90,8 @@ async fn session(State(s): State<Server>, upgrade: WebSocketUpgrade) -> Response
 /// WebSocket 與會話的兩條通道互轉；會話結束就關閉連線。
 async fn bridge(socket: WebSocket, engine: Arc<Engine>, _slot: SessionSlot) {
     let (mut ws_tx, mut ws_rx) = socket.split();
-    let (in_tx, in_rx) = mpsc::unbounded_channel::<Frame>();
+    // 有界佇列：會話來不及處理時讀取端會等待，不會把對方送來的資料無限堆在記憶體裡
+    let (in_tx, in_rx) = mpsc::channel::<Frame>(INPUT_QUEUE_FRAMES);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Frame>();
 
     let reader = tokio::spawn(async move {
@@ -101,7 +102,7 @@ async fn bridge(socket: WebSocket, engine: Arc<Engine>, _slot: SessionSlot) {
                 Message::Close(_) => break,
                 _ => continue,
             };
-            if in_tx.send(frame).is_err() {
+            if in_tx.send(frame).await.is_err() {
                 break;
             }
         }

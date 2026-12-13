@@ -16,6 +16,9 @@ static ZH_ABBR_SKIP: LazyLock<Regex> = LazyLock::new(|| {
         .expect("abbreviation regex is valid")
 });
 
+/// 尚未遇到句末標點時最多緩衝的位元組數（約 340 個中文字），超過就強制送出。
+const MAX_PENDING_BYTES: usize = 1024;
+
 #[derive(Debug, Clone)]
 pub struct SentenceSplitter {
     lang: String,
@@ -48,11 +51,24 @@ impl SentenceSplitter {
         if self.buffer.is_empty() {
             return Vec::new();
         }
-        if self.lang == "zh-TW" || self.lang == "zh" {
+        let mut out = if self.lang == "zh-TW" || self.lang == "zh" {
             self.drain_zh(final_flush)
         } else {
             self.drain_latin(final_flush)
+        };
+        // 上限：沒有句末標點的長文超過就整段送出。否則緩衝與每次推入後的重新掃描都會無限制變大。
+        if !final_flush && self.buffer.len() > MAX_PENDING_BYTES {
+            let tail = std::mem::take(&mut self.buffer);
+            self.consumed_chars += tail.chars().count();
+            let trimmed = tail.trim();
+            if !trimmed.is_empty() {
+                out.push(SentenceChunk {
+                    text: trimmed.to_string(),
+                    text_end_chars: self.consumed_chars,
+                });
+            }
         }
+        out
     }
 
     fn drain_zh(&mut self, final_flush: bool) -> Vec<SentenceChunk> {
@@ -302,6 +318,26 @@ mod tests {
             chunks.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
             vec!["¿Qué opina la Sra. García?", "¡Piénsalo bien!", "Gracias"]
         );
+    }
+
+    #[test]
+    fn a_long_run_without_punctuation_is_flushed_in_bounded_chunks() {
+        let mut s = SentenceSplitter::new("zh-TW");
+        let delta = "字".repeat(50); // 150 位元組
+        let mut chunks = Vec::new();
+        for _ in 0..100 {
+            chunks.extend(s.push(&delta));
+        }
+        chunks.extend(s.finish());
+        assert!(chunks.len() > 1, "a 15 KB run must not stay in one buffer");
+        assert!(
+            chunks
+                .iter()
+                .all(|c| c.text.len() <= MAX_PENDING_BYTES + delta.len())
+        );
+        let total: usize = chunks.iter().map(|c| c.text.chars().count()).sum();
+        assert_eq!(total, 5000);
+        assert_eq!(chunks.last().map(|c| c.text_end_chars), Some(5000));
     }
 
     #[test]

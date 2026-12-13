@@ -259,8 +259,8 @@ async fn heard_chars_follow_the_playback_position_inside_a_sentence() {
 async fn unknown_events_and_garbage_are_ignored() {
     let mut h = Harness::start(engine(ScriptedAsr::new(vec![]), tts(), &no_vad_failure())).await;
     h.send(json!({"type": "from.the.future", "x": 1}));
-    h.tx.send(Frame::Text("not json".into())).unwrap();
-    h.tx.send(Frame::Text(r#"{"no_type": true}"#.into()))
+    h.tx.try_send(Frame::Text("not json".into())).unwrap();
+    h.tx.try_send(Frame::Text(r#"{"no_type": true}"#.into()))
         .unwrap();
     h.send(json!({"type": "reply.start", "reply_id": 1, "extra": "field"}));
     h.send(json!({"type": "reply.end", "reply_id": 1}));

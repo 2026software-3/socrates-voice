@@ -360,7 +360,8 @@ impl Default for TurnDetectorConfig {
 
 /// 結合 Silero VAD 遲滯偵測與 Smart Turn v3（或固定靜音門檻）的輪次狀態機。
 pub struct TurnDetector {
-    vad: Box<dyn VadModel>,
+    /// 推論期間會暫時移到阻塞執行緒，所以這裡可能是 `None`（見 `feed_samples`）。
+    vad: Option<Box<dyn VadModel>>,
     turn_model: Option<Arc<dyn TurnModel>>,
     cfg: TurnDetectorConfig,
     remainder: Vec<f32>,
@@ -380,7 +381,7 @@ impl TurnDetector {
         cfg: TurnDetectorConfig,
     ) -> Self {
         Self {
-            vad,
+            vad: Some(vad),
             turn_model,
             cfg,
             remainder: Vec::new(),
@@ -409,14 +410,33 @@ impl TurnDetector {
 
     pub async fn feed_samples(&mut self, samples: &[f32]) -> Result<Vec<TurnEvent>, String> {
         self.remainder.extend_from_slice(samples);
+        let complete = self.remainder.len() / VAD_CHUNK * VAD_CHUNK;
+        if complete == 0 {
+            return Ok(Vec::new());
+        }
+        let chunks: Vec<Vec<f32>> = self.remainder[..complete]
+            .as_chunks::<VAD_CHUNK>()
+            .0
+            .iter()
+            .map(|chunk| chunk.to_vec())
+            .collect();
+        self.remainder.drain(..complete);
+
+        // 語音活動偵測的推論是 CPU 密集工作：整批丟到阻塞執行緒跑，不佔住非同步工作執行緒，
+        // 其他場次的 WebSocket 讀寫與逾時計時才不會被拖慢。每次呼叫的批次大小由訊框上限決定，有界。
+        let mut vad = self.vad.take().ok_or("voice activity model unavailable")?;
+        let (vad, chunks, probs) = tokio::task::spawn_blocking(move || {
+            let probs: Result<Vec<f32>, String> =
+                chunks.iter().map(|chunk| vad.speech_prob(chunk)).collect();
+            (vad, chunks, probs)
+        })
+        .await
+        .map_err(|e| format!("vad worker failed: {e}"))?;
+        self.vad = Some(vad);
+        let probs = probs?;
+
         let mut events = Vec::new();
-        let mut offset = 0usize;
-
-        while offset + VAD_CHUNK <= self.remainder.len() {
-            let chunk = self.remainder[offset..offset + VAD_CHUNK].to_vec();
-            offset += VAD_CHUNK;
-
-            let prob = self.vad.speech_prob(&chunk)?;
+        for (chunk, prob) in chunks.into_iter().zip(probs) {
             if self.is_speech_active {
                 if prob < self.cfg.vad_neg_threshold {
                     self.is_speech_active = false;
@@ -482,9 +502,6 @@ impl TurnDetector {
             }
         }
 
-        if offset > 0 {
-            self.remainder.drain(..offset);
-        }
         Ok(events)
     }
 
@@ -496,7 +513,9 @@ impl TurnDetector {
         self.speech_chunks = 0;
         self.silence_chunks = 0;
         self.pre_roll.clear();
-        self.vad.reset();
+        if let Some(vad) = self.vad.as_mut() {
+            vad.reset();
+        }
         TurnEvent::TurnStopped { valid, audio }
     }
 }
