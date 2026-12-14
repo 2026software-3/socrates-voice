@@ -32,3 +32,21 @@ jobs:
         run: >-
           uv run --no-project --with opencc-python-reimplemented python -m unittest -v
           test_whisper_text test_whisper_echo
+
+  node:
+    name: 節點（fmt、clippy、測試）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: node
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
